@@ -64,6 +64,7 @@ rotation.
 | `client.StoreTestResults(ctx, path)` | `error` | Store XML test results for the web app |
 | `client.AtTeardown().StoreArtifacts(ctx, path, destination)` | `error` | Register an artifact store to run at the end of the job |
 | `client.AtTeardown().StoreTestResults(ctx, path)` | `error` | Register a test-result store to run at the end of the job |
+| `client.SetOutput(ctx, name, value)` | `error` | Set an output for later steps to read |
 
 `sdk.ErrNoServer` is returned when the function is not running inside a CircleCI job. Use `errors.Is(err, sdk.ErrNoServer)` to detect this.
 
@@ -128,6 +129,44 @@ client.AtTeardown().OnFail().StoreArtifacts(ctx, "./logs", "logs")
 client.AtTeardown().StoreTestResults(ctx, "./test-results")
 ```
 
+### Setting outputs
+
+An output is a value a function hands to later steps in the job. Declare each
+one with a `name`, a `type` (`string`, `bool`, `int` or `list`), and optionally
+a `description` and `secret: true`. A function built with kong passes them to
+`functionyaml.Embed`, so `--describe` and each release publish them in
+`function.yaml`:
+
+```go
+kong.Parse(&cli, functionyaml.Embed(
+    functionyaml.Output{Name: "digest", Type: "string", Description: "Digest of the pushed image."},
+    functionyaml.Output{Name: "tags", Type: "list"},
+))
+```
+
+Any other function lists them under `outputs:` in its checked-in `function.yaml`.
+Then set them while the function runs:
+
+```go
+if err := client.SetOutput(ctx, "digest", digest); err != nil {
+    return fmt.Errorf("set output: %w", err)
+}
+if err := client.SetOutput(ctx, "tags", []string{"api:1.2.3", "api:latest"}); err != nil {
+    return fmt.Errorf("set output: %w", err)
+}
+```
+
+The value is a `string`, `bool`, `int` or `[]string`, matching the declared type
+(`list` is a `[]string`); `SetOutput` rejects any other Go type before sending
+it. Setting a name again replaces its value. The job refuses a name that is not
+declared, a value of the wrong type, or a string holding a NUL byte, and
+`SetOutput` returns the reason as an `*sdk.ServerError`.
+
+A `secret: true` output is masked in the job's logs once it is set.
+
+A later step reads an output with `${{ steps.<id>.outputs.<name> }}`, where
+`<id>` is the `id` of the function's step.
+
 ## Testing
 
 `sdktest` gives you an in-memory cache and a sandbox, and needs nothing beyond
@@ -158,7 +197,13 @@ partitions its keys the way you intended. `srv.StoredArtifacts()` and
 `srv.StoredTestResultPaths()` return the artifacts and test-result paths stored
 so far. For deferred stores, `srv.PendingArtifactStores()` and
 `srv.PendingTestResultStores()` report what is registered before `EndJob` runs
-it.
+it. `srv.Outputs()` returns the outputs the function set, by name, with the Go
+type each was set with.
+
+The server refuses a value a job would refuse, so a function can't pass its
+tests with an output that fails in a job. It does not know your `function.yaml`,
+so it accepts any name: assert on the names to check they match what you
+declare.
 
 The in-memory cache mirrors CircleCI's behaviour:
 

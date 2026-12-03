@@ -33,7 +33,7 @@ func TestSetOutput_Success(t *testing.T) {
 				var err error
 				body, err = io.ReadAll(r.Body)
 				assert.NilError(t, err)
-				fakepluginserver.JSONHandler(t, http.StatusOK, map[string]string{}).ServeHTTP(w, r)
+				w.WriteHeader(http.StatusOK)
 			}))
 			client := newWithSocketPath(fakepluginserver.SocketPath(srv.Dir))
 
@@ -96,6 +96,50 @@ func TestSetOutput_ServerError(t *testing.T) {
 			assert.Equal(t, svrErr.Msg, tt.msg)
 		})
 	}
+}
+
+func TestSetOutput_ServerErrorWithoutJSON(t *testing.T) {
+	tests := []struct {
+		name    string
+		handler http.HandlerFunc
+		msg     string
+	}{
+		{
+			name:    "no body",
+			handler: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
+			msg:     "500 Internal Server Error",
+		},
+		{
+			name:    "plain text body",
+			handler: http.NotFound,
+			msg:     "404 Not Found",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := fakepluginserver.New(t)
+			srv.SetOutput(tt.handler)
+			client := newWithSocketPath(fakepluginserver.SocketPath(srv.Dir))
+
+			err := client.SetOutput(context.Background(), "out", "sha256:abc")
+
+			var svrErr *ServerError
+			assert.Assert(t, errors.As(err, &svrErr), "got %v", err)
+			assert.Equal(t, svrErr.Msg, tt.msg)
+		})
+	}
+}
+
+func TestSetOutput_SuccessWithInvalidBody(t *testing.T) {
+	srv := fakepluginserver.New(t)
+	srv.SetOutput(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("ok"))
+	}))
+	client := newWithSocketPath(fakepluginserver.SocketPath(srv.Dir))
+
+	err := client.SetOutput(context.Background(), "out", "sha256:abc")
+	assert.ErrorContains(t, err, "sdk: decode response")
 }
 
 func TestSetOutput_NoServer(t *testing.T) {

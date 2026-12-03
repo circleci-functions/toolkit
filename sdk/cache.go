@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -118,14 +119,26 @@ func (c *Client) do(ctx context.Context, path string, body any) (*serverResponse
 	}
 	defer resp.Body.Close()
 
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("sdk: read response: %w", err)
+	}
+
 	var result serverResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("sdk: decode response: %w", err)
+	var decodeErr error
+	if len(bytes.TrimSpace(raw)) > 0 {
+		decodeErr = json.Unmarshal(raw, &result)
 	}
 
 	// Any 2xx is a success: a deferred step is accepted with 202, not 200.
 	if resp.StatusCode >= http.StatusMultipleChoices {
+		if result.Error == "" {
+			result.Error = resp.Status
+		}
 		return nil, &ServerError{Msg: result.Error}
+	}
+	if decodeErr != nil {
+		return nil, fmt.Errorf("sdk: decode response: %w", decodeErr)
 	}
 
 	return &result, nil

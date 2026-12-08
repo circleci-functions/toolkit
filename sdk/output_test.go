@@ -142,6 +142,15 @@ func TestSetOutput_SuccessWithInvalidBody(t *testing.T) {
 	assert.ErrorContains(t, err, "sdk: decode response")
 }
 
+func TestSetOutput_OutputsUnavailable(t *testing.T) {
+	srv := fakepluginserver.New(t)
+	srv.SetOutput(fakepluginserver.JSONHandler(t, http.StatusBadRequest, map[string]string{"error": "this step cannot set outputs"}))
+	client := newWithSocketPath(fakepluginserver.SocketPath(srv.Dir))
+
+	err := client.SetOutput(context.Background(), "out", "sha256:abc")
+	assert.Assert(t, errors.Is(err, ErrOutputsUnavailable), "got %v", err)
+}
+
 func TestSetOutput_NoServer(t *testing.T) {
 	client := newWithSocketPath(fakepluginserver.SocketPath(fakepluginserver.Dir(t)))
 

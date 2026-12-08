@@ -11,8 +11,18 @@ import (
 )
 
 type outputStore struct {
-	mu     sync.Mutex
-	values map[string]any
+	mu      sync.Mutex
+	values  map[string]any
+	refused bool
+}
+
+// RefuseOutputs makes the server refuse every output, as a job does for a step
+// that can't set outputs, so SetOutput returns sdk.ErrOutputsUnavailable. Use
+// it to test that a function carries on without its outputs.
+func (s *Server) RefuseOutputs() {
+	s.outputs.mu.Lock()
+	defer s.outputs.mu.Unlock()
+	s.outputs.refused = true
 }
 
 // Outputs returns the outputs set so far, by name. A value has the Go type it
@@ -36,6 +46,14 @@ func (s *Server) Outputs() map[string]any {
 }
 
 func (o *outputStore) handleSet(w http.ResponseWriter, r *http.Request) {
+	o.mu.Lock()
+	refused := o.refused
+	o.mu.Unlock()
+	if refused {
+		writeError(w, http.StatusBadRequest, "this step cannot set outputs")
+		return
+	}
+
 	var req struct {
 		Name  string          `json:"name"`
 		Value json.RawMessage `json:"value"`

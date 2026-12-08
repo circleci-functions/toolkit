@@ -167,6 +167,10 @@ A `secret: true` output is masked in the job's logs once it is set.
 A later step reads an output with `${{ steps.<id>.outputs.<name> }}`, where
 `<id>` is the `id` of the function's step.
 
+Not every step can set outputs. When the function's step can't, `SetOutput`
+returns `sdk.ErrOutputsUnavailable`. No later step can read the output then,
+so a function usually carries on without it.
+
 ## Testing
 
 `sdktest` gives you an in-memory cache and a sandbox, and needs nothing beyond
@@ -203,7 +207,8 @@ type each was set with.
 The server refuses a value a job would refuse, so a function can't pass its
 tests with an output that fails in a job. It does not know your `function.yaml`,
 so it accepts any name: assert on the names to check they match what you
-declare.
+declare. `srv.RefuseOutputs()` makes it refuse every output, as a job does for a
+step that can't set them, to test that the function carries on without them.
 
 The in-memory cache mirrors CircleCI's behaviour:
 

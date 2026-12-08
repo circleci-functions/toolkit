@@ -100,3 +100,12 @@ func TestServer_SetOutput_RefusalReachesTheFunctionAsAServerError(t *testing.T) 
 	assert.Assert(t, errors.As(err, &svrErr))
 	assert.Equal(t, svrErr.Msg, "output 'out' contains a NUL byte")
 }
+
+func TestServer_RefuseOutputs(t *testing.T) {
+	srv := sdktest.NewServer(t)
+	srv.RefuseOutputs()
+
+	err := srv.Client().SetOutput(context.Background(), "digest", "sha256:abc")
+	assert.Assert(t, errors.Is(err, sdk.ErrOutputsUnavailable), "got %v", err)
+	assert.DeepEqual(t, srv.Outputs(), map[string]any{})
+}

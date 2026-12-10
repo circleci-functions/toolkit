@@ -227,6 +227,9 @@ The in-memory cache mirrors CircleCI's behaviour:
       "v1-build-",                           // any deps
   })
   ```
+- **Unwritable files are skipped on restore.** A file the restore can't write,
+  such as an executable that is still running, is left as it is, and the rest of
+  the entry is still restored. The restore doesn't fail.
 
 ### Saves registered for the end of the job
 

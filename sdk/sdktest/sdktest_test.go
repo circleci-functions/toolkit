@@ -79,6 +79,31 @@ func TestServer_WithMutableKeys_Overwrites(t *testing.T) {
 	assert.Equal(t, string(got), "second")
 }
 
+// The agent skips a file it can't write and restores the rest of the entry, so
+// the fake must not fail the restore or stop at the first such file.
+func TestServer_RestoreSkipsAFileItCannotWrite(t *testing.T) {
+	srv := sdktest.NewServer(t)
+	ctx := context.Background()
+
+	dir := dirWith(t, "hit")
+	assert.NilError(t, os.WriteFile(filepath.Join(dir, "blocked"), []byte("saved"), 0600))
+	assert.NilError(t, srv.Client().SaveCache(ctx, "key-a", []string{dir}))
+
+	assert.NilError(t, os.RemoveAll(dir))
+	assert.NilError(t, os.MkdirAll(filepath.Join(dir, "blocked"), 0750))
+
+	_, err := srv.Client().RestoreCache(ctx, []string{"key-a"})
+	assert.NilError(t, err)
+
+	info, err := os.Stat(filepath.Join(dir, "blocked"))
+	assert.NilError(t, err)
+	assert.Assert(t, info.IsDir(), "a path that couldn't be written is left as it was")
+
+	got, err := os.ReadFile(filepath.Join(dir, "marker"))
+	assert.NilError(t, err)
+	assert.Equal(t, string(got), "hit")
+}
+
 // Two saved paths sharing a basename must stay distinct.
 func TestServer_SamePathBasenames(t *testing.T) {
 	srv := sdktest.NewServer(t)

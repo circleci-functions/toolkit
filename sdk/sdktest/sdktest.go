@@ -365,7 +365,7 @@ func (cs *cacheStore) handleRestore(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		for i, p := range e.paths {
-			if err := copyDirTree(filepath.Join(e.storeDir, strconv.Itoa(i)), p); err != nil {
+			if err := restoreDirTree(filepath.Join(e.storeDir, strconv.Itoa(i)), p); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
@@ -421,6 +421,21 @@ func keyHash(key string) string {
 }
 
 func copyDirTree(src, dst string) error {
+	return walkFiles(src, dst, copyFile)
+}
+
+// restoreDirTree copies a saved entry back to dst the way the agent extracts a
+// cache: a file it can't write, such as an executable that is still running, is
+// skipped and the rest of the entry is still restored, rather than the whole
+// restore failing.
+func restoreDirTree(src, dst string) error {
+	return walkFiles(src, dst, func(path, target string, mode os.FileMode) error {
+		_ = copyFile(path, target, mode)
+		return nil
+	})
+}
+
+func walkFiles(src, dst string, copyFn func(src, dst string, mode os.FileMode) error) error {
 	return filepath.Walk(src, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -433,7 +448,7 @@ func copyDirTree(src, dst string) error {
 		if info.IsDir() {
 			return os.MkdirAll(target, info.Mode())
 		}
-		return copyFile(path, target, info.Mode())
+		return copyFn(path, target, info.Mode())
 	})
 }
 
